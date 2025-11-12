@@ -21,19 +21,16 @@ const (
 	FINAL_FILES_DIR = "data/final_files"
 )
 
-// processFile reads, processes, and moves a single file.
+// processFile is unchanged from our last good version
 func processFile(filePath string) {
 	log.Printf("Processing file: %s", filePath)
 
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		// This can happen if the file was already processed by a stray event.
-		// It's safe to just ignore it.
 		log.Printf("Could not read file %s (may be gone): %v", filePath, err)
 		return
 	}
 
-	// Move file to processed directory
 	newPath := filepath.Join(PROCESSED_DIR, filepath.Base(filePath))
 	err = os.Rename(filePath, newPath)
 	if err != nil {
@@ -41,26 +38,25 @@ func processFile(filePath string) {
 		return
 	}
 
-	// Now, process the data
 	packet := &pb.UdpPacket{}
 	if err := proto.Unmarshal(data, packet); err != nil {
 		log.Printf("Failed to unmarshal packet %s: %v", newPath, err)
 		return
 	}
 
-	// Route to the correct handler
 	switch p := packet.Payload.(type) {
 	case *pb.UdpPacket_Telemetry:
 		handleTelemetryPacket(p.Telemetry)
 	case *pb.UdpPacket_FileChunk:
-		handleFileChunkPacket(p.FileChunk)
+		handleFileChunkPacket(p.FileChunk) // This function is updated below
 	default:
 		log.Println("Received an unknown or empty packet type")
 	}
 }
 
-// handleTelemetryPacket logs telemetry data
+// handleTelemetryPacket is unchanged
 func handleTelemetryPacket(tel *pb.TelemetryPacket) {
+	// ... (This function is identical to the previous version) ...
 	if tel.TsData != nil && tel.GeoData != nil {
 		log.Printf("[Telemetry] T=%d, V=%.2f, Lat=%.6f, Lon=%.6f, Extra=%d bytes",
 			tel.TsData.Timestamp,
@@ -74,13 +70,17 @@ func handleTelemetryPacket(tel *pb.TelemetryPacket) {
 	}
 }
 
-// handleFileChunkPacket saves a chunk and checks if reassembly is possible
+// *** UPDATED: handleFileChunkPacket now uses FileId ***
 func handleFileChunkPacket(chunk *pb.FileChunkPacket) {
-	// This is the log you were missing.
-	log.Printf("[FileChunk] Got chunk %d/%d for %s", chunk.ChunkNumber, chunk.TotalChunks, chunk.FileName)
+	log.Printf("[FileChunk] Got chunk %d/%d for %s (ID: %s)",
+		chunk.ChunkNumber,
+		chunk.TotalChunks,
+		chunk.FileName,
+		chunk.FileId,
+	)
 
-	// Create a dedicated directory for this file's chunks
-	fileReassemblyDir := filepath.Join(REASSEMBLY_DIR, chunk.FileName)
+	// *** NEW: Reassembly dir is based on the unique FileId ***
+	fileReassemblyDir := filepath.Join(REASSEMBLY_DIR, chunk.FileId)
 	if err := os.MkdirAll(fileReassemblyDir, 0755); err != nil {
 		log.Printf("Failed to create reassembly dir: %v", err)
 		return
@@ -93,11 +93,12 @@ func handleFileChunkPacket(chunk *pb.FileChunkPacket) {
 		return
 	}
 
-	// After saving, check if we have all the chunks
+	// After saving, check if we have all the chunks.
+	// We pass the FileId-based dir, but the original FileName for the final step.
 	attemptReassembly(fileReassemblyDir, chunk.FileName, int(chunk.TotalChunks))
 }
 
-// attemptReassembly checks a reassembly folder and builds the final file
+// attemptReassembly is unchanged. It's already generic enough to work.
 func attemptReassembly(dir, fileName string, totalChunks int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -105,16 +106,12 @@ func attemptReassembly(dir, fileName string, totalChunks int) {
 		return
 	}
 
-	// Check if we have the right number of chunks
 	if len(entries) != totalChunks {
-		// Not ready yet. This is normal.
-		return
+		return // Not ready yet
 	}
 
-	// --- WE HAVE ALL THE CHUNKS! ---
 	log.Printf("All %d chunks received for %s! Reassembling...", totalChunks, fileName)
 
-	// Sort them numerically (1, 2, ... 10, 11)
 	var chunkPaths []int
 	for _, entry := range entries {
 		name := entry.Name()
@@ -124,7 +121,7 @@ func attemptReassembly(dir, fileName string, totalChunks int) {
 	}
 	sort.Ints(chunkPaths)
 
-	// Create the final file
+	// *** Final file is saved with its original name ***
 	finalPath := filepath.Join(FINAL_FILES_DIR, fileName)
 	finalFile, err := os.Create(finalPath)
 	if err != nil {
@@ -133,14 +130,13 @@ func attemptReassembly(dir, fileName string, totalChunks int) {
 	}
 	defer finalFile.Close()
 
-	// Loop from 1 to totalChunks, read, and append
 	for _, chunkNum := range chunkPaths {
 		chunkPath := filepath.Join(dir, fmt.Sprintf("%d.chunk", chunkNum))
 		chunkData, err := os.ReadFile(chunkPath)
 		if err != nil {
-			log.Printf("FATAL: Could not read chunk %s for reassembly: %v", chunkPath, err)
+			log.Printf("FATAL: Could not read chunk %s: %v", chunkPath, err)
 			finalFile.Close()
-			os.Remove(finalPath) // Delete corrupt file
+			os.Remove(finalPath)
 			return
 		}
 
@@ -153,11 +149,11 @@ func attemptReassembly(dir, fileName string, totalChunks int) {
 
 	log.Printf("✅ Successfully reassembled file: %s", finalPath)
 
-	// Clean up the temporary reassembly directory
+	// Clean up the temporary reassembly directory (which was named after the FileId)
 	os.RemoveAll(dir)
 }
 
-// --- Main Watcher Loop (Simplified) ---
+// main() watcher loop is unchanged from our last good version
 func main() {
 	// Create all our directories on startup
 	os.MkdirAll(RAW_DIR, 0755)
@@ -171,7 +167,6 @@ func main() {
 	}
 	defer watcher.Close()
 
-	// This is the simplified loop. No extra goroutines, no mutex.
 	go func() {
 		for {
 			select {
@@ -179,13 +174,7 @@ func main() {
 				if !ok {
 					return
 				}
-				// We ONLY act on the Create event.
-				// This is the cleanest way.
 				if event.Op&fsnotify.Create == fsnotify.Create {
-					// Process the file directly.
-					// We don't need to worry about Write events,
-					// because processFile() will move the file,
-					// making subsequent events fail (which is fine).
 					processFile(event.Name)
 				}
 			case err, ok := <-watcher.Errors:
@@ -197,13 +186,11 @@ func main() {
 		}
 	}()
 
-	// Add the raw directory to the watcher
 	err = watcher.Add(RAW_DIR)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	log.Println("Processor started, watching", RAW_DIR)
-	// Block main goroutine forever
 	<-make(chan struct{})
 }

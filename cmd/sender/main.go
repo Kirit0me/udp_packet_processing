@@ -12,21 +12,20 @@ import (
 
 	pb "my-pipeline/proto" // <-- Use your module name
 
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
-	SERVER_ADDR = "127.0.0.1:8080"
-	// 4096 - ~100 bytes for Protobuf/UDP overhead
-	CHUNK_SIZE = 4000
+	SERVER_ADDR       = "127.0.0.1:8080"
+	CHUNK_SIZE        = 4000
+	FILES_TO_SEND_DIR = "files_to_send"
+	// CRITICAL: 50ms is a safe delay for 3000+ packets.
+	// Lower this (e.g., 20ms) for more speed, but risk packet loss.
+	DELAY_PER_PACKET = 50 * time.Millisecond
 )
 
-func generateRandomBytes(size int) []byte {
-	b := make([]byte, size)
-	_, _ = rand.Read(b)
-	return b
-}
-
+// sendFile now generates a unique ID and sends one file.
 func sendFile(conn net.Conn, filePath string) error {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -38,13 +37,15 @@ func sendFile(conn net.Conn, filePath string) error {
 	fileSize := fileInfo.Size()
 	fileName := filepath.Base(filePath)
 
-	// Calculate total chunks
+	// *** NEW: Generate a Unique ID for this file transfer ***
+	fileID := uuid.New().String()
+
 	totalChunks := int32(fileSize / CHUNK_SIZE)
 	if fileSize%CHUNK_SIZE != 0 {
 		totalChunks++
 	}
 
-	log.Printf("Sending file '%s' (%d bytes) in %d chunks...", fileName, fileSize, totalChunks)
+	log.Printf("Sending file '%s' (ID: %s) in %d chunks...", fileName, fileID, totalChunks)
 
 	buffer := make([]byte, CHUNK_SIZE)
 	for i := int32(1); i <= totalChunks; i++ {
@@ -56,8 +57,10 @@ func sendFile(conn net.Conn, filePath string) error {
 			return fmt.Errorf("error reading file chunk: %v", err)
 		}
 
+		// *** NEW: Use the updated FileChunkPacket structure ***
 		chunkPacket := &pb.FileChunkPacket{
-			FileName:    fileName,
+			FileId:      fileID,   // Add the unique ID
+			FileName:    fileName, // Add the original name
 			ChunkNumber: i,
 			TotalChunks: totalChunks,
 			Data:        buffer[:bytesRead],
@@ -80,20 +83,19 @@ func sendFile(conn net.Conn, filePath string) error {
 			log.Printf("Failed to send chunk %d: %v", i, err)
 		}
 
-		// *** THIS IS THE MOST IMPORTANT FIX ***
-		// Your 3210-packet file WILL fail with packet loss
-		// if this value is too low. 50ms is safe.
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(DELAY_PER_PACKET)
 
-		if i%100 == 0 { // Log progress every 100 packets
-			log.Printf("Sent chunk %d/%d for %s", i, totalChunks, fileName)
+		if i%100 == 0 { // Log progress
+			log.Printf("Sent chunk %d/%d for %s (ID: %s)", i, totalChunks, fileName, fileID)
 		}
 	}
-	log.Printf("Finished sending file %s", fileName)
+	log.Printf("Finished sending file %s (ID: %s)", fileName, fileID)
 	return nil
 }
 
+// sendTelemetry is unchanged
 func sendTelemetry(conn net.Conn) {
+	// ... (This function is identical to the previous version) ...
 	telemetryPacket := &pb.TelemetryPacket{
 		TsData: &pb.TimeSeriesData{
 			Timestamp: time.Now().Unix(),
@@ -105,19 +107,16 @@ func sendTelemetry(conn net.Conn) {
 		},
 		ExtraInfo: generateRandomBytes(32),
 	}
-
 	udpPacket := &pb.UdpPacket{
 		Payload: &pb.UdpPacket_Telemetry{
 			Telemetry: telemetryPacket,
 		},
 	}
-
 	data, err := proto.Marshal(udpPacket)
 	if err != nil {
 		log.Printf("Failed to marshal telemetry: %v", err)
 		return
 	}
-
 	_, err = conn.Write(data)
 	if err != nil {
 		log.Printf("Failed to send telemetry: %v", err)
@@ -125,23 +124,47 @@ func sendTelemetry(conn net.Conn) {
 	log.Printf("Sent telemetry packet (%d bytes)", len(data))
 }
 
+// generateRandomBytes is unchanged
+func generateRandomBytes(size int) []byte {
+	b := make([]byte, size)
+	_, _ = rand.Read(b)
+	return b
+}
+
+// *** NEW: main() now scans the directory ***
 func main() {
 	conn, err := net.Dial("udp", SERVER_ADDR)
 	if err != nil {
 		log.Fatalf("Failed to connect to server: %v", err)
 	}
 	defer conn.Close()
-
 	log.Printf("Connected to server %s...", SERVER_ADDR)
 
-	// Make sure you have a file at this path!
-	err = sendFile(conn, "files_to_send/test_image.jpg")
+	// Scan the directory
+	files, err := os.ReadDir(FILES_TO_SEND_DIR)
 	if err != nil {
-		log.Printf("Error sending file: %v", err)
+		log.Fatalf("Failed to read directory %s: %v", FILES_TO_SEND_DIR, err)
 	}
 
-	time.Sleep(2 * time.Second) // Wait a bit
+	log.Printf("Found %d files to send...", len(files))
 
+	// Loop over all files and send them one by one
+	for _, file := range files {
+		if file.IsDir() {
+			continue // Skip directories
+		}
+
+		filePath := filepath.Join(FILES_TO_SEND_DIR, file.Name())
+		err := sendFile(conn, filePath)
+		if err != nil {
+			log.Printf("Error sending file %s: %v", filePath, err)
+		}
+		time.Sleep(1 * time.Second) // Pause between files
+	}
+
+	log.Println("All files sent. Switching to telemetry mode.")
+
+	// Now send telemetry
 	for {
 		sendTelemetry(conn)
 		time.Sleep(2 * time.Second)

@@ -56,16 +56,32 @@ Run this in terminal :
 go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
 ```
 
-# 1. Clone your repository (replace with your URL)
+---
+
+## Running the Repo
+
+### 1. Clone your repository (replace with your URL)
+
+```bash
 git clone [https://github.com/your-username/udp-local-pipeline.git](https://github.com/your-username/udp-local-pipeline.git)
+
 cd udp-local-pipeline
+```
 
-# 2. Compile the .proto file
-# This reads proto/packet.proto and generates proto/packet.pb.go
+### 2. Compile the .proto file
+
+This reads proto/packet.proto and generates proto/packet.pb.go
+
+```bash
 protoc --go_out=. --go_opt=paths=source_relative proto/packet.proto
+```
 
-# 3. Get Go dependencies
-# This reads your go.mod file and downloads the required libraries
+### 3. Get Go dependencies
+
+This reads your go.mod file and downloads the required libraries
+
+```bash
 go mod tidy
+```
 
-# 4. Just run the files in `cmd/` in different terminals.
+### 4. Just run the files in `cmd/` in different terminals.

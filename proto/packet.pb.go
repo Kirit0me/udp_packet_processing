@@ -126,7 +126,6 @@ func (x *GeoData) GetLongitude() float64 {
 	return 0
 }
 
-// A packet containing our original data
 type TelemetryPacket struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TsData        *TimeSeriesData        `protobuf:"bytes,1,opt,name=ts_data,json=tsData,proto3" json:"ts_data,omitempty"`
@@ -187,13 +186,14 @@ func (x *TelemetryPacket) GetExtraInfo() []byte {
 	return nil
 }
 
-// --- 2. File Chunk Data Structure ---
+// --- 2. File Chunk Data Structure (UPDATED) ---
 type FileChunkPacket struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	FileName      string                 `protobuf:"bytes,1,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`           // e.g., "video.mp4". Used for reassembly
-	ChunkNumber   int32                  `protobuf:"varint,2,opt,name=chunk_number,json=chunkNumber,proto3" json:"chunk_number,omitempty"` // The packet's order (e.g., 5)
-	TotalChunks   int32                  `protobuf:"varint,3,opt,name=total_chunks,json=totalChunks,proto3" json:"total_chunks,omitempty"` // So the receiver knows when it's done (e.g., 100)
-	Data          []byte                 `protobuf:"bytes,4,opt,name=data,proto3" json:"data,omitempty"`                                   // The actual bytes of the file chunk
+	FileId        string                 `protobuf:"bytes,1,opt,name=file_id,json=fileId,proto3" json:"file_id,omitempty"`                 // NEW: A unique ID for this specific file transfer
+	FileName      string                 `protobuf:"bytes,2,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`           // The original filename (e.g., "report.pdf")
+	ChunkNumber   int32                  `protobuf:"varint,3,opt,name=chunk_number,json=chunkNumber,proto3" json:"chunk_number,omitempty"` // The packet's order (e.g., 5)
+	TotalChunks   int32                  `protobuf:"varint,4,opt,name=total_chunks,json=totalChunks,proto3" json:"total_chunks,omitempty"` // So the receiver knows when it's done (e.g., 100)
+	Data          []byte                 `protobuf:"bytes,5,opt,name=data,proto3" json:"data,omitempty"`                                   // The actual bytes of the file chunk
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -228,6 +228,13 @@ func (*FileChunkPacket) Descriptor() ([]byte, []int) {
 	return file_proto_packet_proto_rawDescGZIP(), []int{3}
 }
 
+func (x *FileChunkPacket) GetFileId() string {
+	if x != nil {
+		return x.FileId
+	}
+	return ""
+}
+
 func (x *FileChunkPacket) GetFileName() string {
 	if x != nil {
 		return x.FileName
@@ -257,8 +264,6 @@ func (x *FileChunkPacket) GetData() []byte {
 }
 
 // --- 3. Top-Level Packet ---
-// This is the only thing sent over UDP.
-// It can be EITHER telemetry OR a file chunk.
 type UdpPacket struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Payload:
@@ -356,12 +361,13 @@ const file_proto_packet_proto_rawDesc = "" +
 	"\ats_data\x18\x01 \x01(\v2\x18.tutorial.TimeSeriesDataR\x06tsData\x12,\n" +
 	"\bgeo_data\x18\x02 \x01(\v2\x11.tutorial.GeoDataR\ageoData\x12\x1d\n" +
 	"\n" +
-	"extra_info\x18\x03 \x01(\fR\textraInfo\"\x88\x01\n" +
-	"\x0fFileChunkPacket\x12\x1b\n" +
-	"\tfile_name\x18\x01 \x01(\tR\bfileName\x12!\n" +
-	"\fchunk_number\x18\x02 \x01(\x05R\vchunkNumber\x12!\n" +
-	"\ftotal_chunks\x18\x03 \x01(\x05R\vtotalChunks\x12\x12\n" +
-	"\x04data\x18\x04 \x01(\fR\x04data\"\x8d\x01\n" +
+	"extra_info\x18\x03 \x01(\fR\textraInfo\"\xa1\x01\n" +
+	"\x0fFileChunkPacket\x12\x17\n" +
+	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x1b\n" +
+	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12!\n" +
+	"\fchunk_number\x18\x03 \x01(\x05R\vchunkNumber\x12!\n" +
+	"\ftotal_chunks\x18\x04 \x01(\x05R\vtotalChunks\x12\x12\n" +
+	"\x04data\x18\x05 \x01(\fR\x04data\"\x8d\x01\n" +
 	"\tUdpPacket\x129\n" +
 	"\ttelemetry\x18\x01 \x01(\v2\x19.tutorial.TelemetryPacketH\x00R\ttelemetry\x12:\n" +
 	"\n" +

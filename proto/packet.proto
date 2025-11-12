@@ -16,24 +16,22 @@ message GeoData {
   double longitude = 2;
 }
 
-// A packet containing our original data
 message TelemetryPacket {
   TimeSeriesData ts_data = 1;
   GeoData geo_data = 2;
   bytes extra_info = 3; 
 }
 
-// --- 2. File Chunk Data Structure ---
+// --- 2. File Chunk Data Structure (UPDATED) ---
 message FileChunkPacket {
-  string file_name = 1;     // e.g., "video.mp4". Used for reassembly
-  int32 chunk_number = 2;   // The packet's order (e.g., 5)
-  int32 total_chunks = 3;   // So the receiver knows when it's done (e.g., 100)
-  bytes data = 4;           // The actual bytes of the file chunk
+  string file_id = 1;       // NEW: A unique ID for this specific file transfer
+  string file_name = 2;     // The original filename (e.g., "report.pdf")
+  int32 chunk_number = 3;   // The packet's order (e.g., 5)
+  int32 total_chunks = 4;   // So the receiver knows when it's done (e.g., 100)
+  bytes data = 5;           // The actual bytes of the file chunk
 }
 
 // --- 3. Top-Level Packet ---
-// This is the only thing sent over UDP.
-// It can be EITHER telemetry OR a file chunk.
 message UdpPacket {
   oneof payload {
     TelemetryPacket telemetry = 1;
